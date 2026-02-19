@@ -1,7 +1,8 @@
-import { z } from "zod";
+import { z } from "zod/v3";
 import { getAgentWithFeedback } from "../subgraph/queries.js";
 import { getDisplayName } from "../utils/format.js";
 import { fetchOffChainMetadata, flattenMetadata } from "../utils/ipfs.js";
+import type { ToolResult } from "../types/agent.js";
 
 export const getAgentMetadataSchema = z.object({
   agentId: z.string().describe("The agent's ID (the subgraph entity ID, e.g., '11155111:1213')"),
@@ -11,11 +12,14 @@ export type GetAgentMetadataInput = z.infer<typeof getAgentMetadataSchema>;
 
 export async function handleGetAgentMetadata(
   input: GetAgentMetadataInput
-): Promise<string> {
+): Promise<ToolResult> {
   const agent = await getAgentWithFeedback(input.agentId, 1);
 
   if (!agent) {
-    return `Agent "${input.agentId}" not found.`;
+    return {
+      text: `Agent "${input.agentId}" not found.`,
+      structured: { error: "not_found", agentId: input.agentId },
+    };
   }
 
   const name = getDisplayName(agent);
@@ -55,6 +59,8 @@ export async function handleGetAgentMetadata(
   lines.push("");
 
   // Off-chain metadata (from IPFS)
+  let offChainMetadata: Record<string, unknown> | null = null;
+
   lines.push("## Off-Chain Metadata (IPFS)");
   if (agent.agentURI) {
     lines.push(`Agent URI: ${agent.agentURI}`);
@@ -62,6 +68,7 @@ export async function handleGetAgentMetadata(
 
     try {
       const metadata = await fetchOffChainMetadata(agent.agentURI);
+      offChainMetadata = metadata as Record<string, unknown>;
 
       // Show raw JSON summary
       lines.push("### Parsed Metadata");
@@ -91,5 +98,14 @@ export async function handleGetAgentMetadata(
     lines.push("No agent URI set — off-chain metadata not available.");
   }
 
-  return lines.join("\n");
+  return {
+    text: lines.join("\n"),
+    structured: {
+      agentId: agent.agentId,
+      name,
+      agentURI: agent.agentURI,
+      onChain: reg,
+      offChain: offChainMetadata,
+    },
+  };
 }

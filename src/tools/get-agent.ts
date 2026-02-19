@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "zod/v3";
 import { getAgentWithFeedback } from "../subgraph/queries.js";
 import {
   getDisplayName,
@@ -8,6 +8,7 @@ import {
   formatRelativeTime,
   formatFeedbackScore,
 } from "../utils/format.js";
+import type { ToolResult } from "../types/agent.js";
 
 export const getAgentSchema = z.object({
   agentId: z.string().describe("The agent's ID (the subgraph entity ID, e.g., '11155111:1213')"),
@@ -15,11 +16,14 @@ export const getAgentSchema = z.object({
 
 export type GetAgentInput = z.infer<typeof getAgentSchema>;
 
-export async function handleGetAgent(input: GetAgentInput): Promise<string> {
+export async function handleGetAgent(input: GetAgentInput): Promise<ToolResult> {
   const agent = await getAgentWithFeedback(input.agentId, 5);
 
   if (!agent) {
-    return `Agent "${input.agentId}" not found.`;
+    return {
+      text: `Agent "${input.agentId}" not found.`,
+      structured: { error: "not_found", agentId: input.agentId },
+    };
   }
 
   const name = getDisplayName(agent);
@@ -119,9 +123,34 @@ export async function handleGetAgent(input: GetAgentInput): Promise<string> {
         lines.push(`  "${fb.feedbackFile.text.slice(0, 150)}${fb.feedbackFile.text.length > 150 ? "..." : ""}"`);
     }
     if (agent.feedback.length > 3) {
-      lines.push(`  ...and ${agent.feedback.length - 3} more. Use get_agent_feedback for full list.`);
+      lines.push(`  ...and ${agent.feedback.length - 3} more. Use erc8004_get_agent_feedback for full list.`);
     }
   }
 
-  return lines.join("\n");
+  return {
+    text: lines.join("\n"),
+    structured: {
+      agentId: agent.agentId,
+      chainId: agent.chainId,
+      name,
+      owner: agent.owner,
+      operators: agent.operators,
+      agentURI: agent.agentURI,
+      active: reg?.active ?? null,
+      protocols,
+      registrationFile: reg,
+      stats: agent.stats,
+      totalFeedback: agent.totalFeedback,
+      createdAt: agent.createdAt,
+      updatedAt: agent.updatedAt,
+      lastActivity: agent.lastActivity,
+      feedbackPreview: agent.feedback.slice(0, 3).map((fb) => ({
+        id: fb.id,
+        value: fb.value,
+        clientAddress: fb.clientAddress,
+        tags: [fb.tag1, fb.tag2].filter(Boolean),
+        text: fb.feedbackFile?.text ?? null,
+      })),
+    },
+  };
 }

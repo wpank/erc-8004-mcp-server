@@ -1,11 +1,11 @@
-import { z } from "zod";
+import { z } from "zod/v3";
 import { getAgentWithFeedback } from "../subgraph/queries.js";
 import {
   getDisplayName,
-  truncateAddress,
   formatDateTime,
   formatRelativeTime,
 } from "../utils/format.js";
+import type { ToolResult } from "../types/agent.js";
 
 export const getAgentFeedbackSchema = z.object({
   agentId: z.string().describe("The agent's ID (the subgraph entity ID, e.g., '11155111:1213')"),
@@ -22,17 +22,23 @@ export type GetAgentFeedbackInput = z.infer<typeof getAgentFeedbackSchema>;
 
 export async function handleGetAgentFeedback(
   input: GetAgentFeedbackInput
-): Promise<string> {
+): Promise<ToolResult> {
   const agent = await getAgentWithFeedback(input.agentId, input.limit);
 
   if (!agent) {
-    return `Agent "${input.agentId}" not found.`;
+    return {
+      text: `Agent "${input.agentId}" not found.`,
+      structured: { error: "not_found", agentId: input.agentId },
+    };
   }
 
   const name = getDisplayName(agent);
 
   if (agent.feedback.length === 0) {
-    return `No feedback yet for ${name} (ID: ${agent.agentId}).\nThis agent hasn't received any reviews from users.`;
+    return {
+      text: `No feedback yet for ${name} (ID: ${agent.agentId}).\nThis agent hasn't received any reviews from users.`,
+      structured: { agentId: agent.agentId, name, feedback: [], totalFeedback: 0 },
+    };
   }
 
   const lines: string[] = [
@@ -40,6 +46,8 @@ export async function handleGetAgentFeedback(
     `Total: ${agent.totalFeedback} feedback entries | Showing: ${agent.feedback.length}`,
     "",
   ];
+
+  const structuredFeedback: Array<Record<string, unknown>> = [];
 
   for (let i = 0; i < agent.feedback.length; i++) {
     const fb = agent.feedback[i];
@@ -78,7 +86,26 @@ export async function handleGetAgentFeedback(
       }
     }
     lines.push("");
+
+    structuredFeedback.push({
+      id: fb.id,
+      value: fb.value,
+      normalizedScore: (parseInt(fb.value) / 100).toFixed(1),
+      clientAddress: fb.clientAddress,
+      createdAt: fb.createdAt,
+      tags,
+      feedbackFile: fb.feedbackFile,
+    });
   }
 
-  return lines.join("\n");
+  return {
+    text: lines.join("\n"),
+    structured: {
+      agentId: agent.agentId,
+      name,
+      totalFeedback: agent.totalFeedback,
+      showing: agent.feedback.length,
+      feedback: structuredFeedback,
+    },
+  };
 }

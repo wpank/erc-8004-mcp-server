@@ -52,6 +52,7 @@ export interface Feedback {
   tag2: string | null;
   clientAddress: string;
   createdAt: string;
+  revoked: boolean;
   feedbackFile: FeedbackFile | null;
 }
 
@@ -65,10 +66,40 @@ export interface AgentStats {
   lastActivity: string;
 }
 
+// Aggregated reputation data from the Reputation Registry
+export interface ReputationSummary {
+  agentId: string;
+  totalFeedback: string;
+  averageScore: string;
+  tagBreakdown: Record<string, number>;
+  recentTrend: "improving" | "declining" | "stable";
+  topProviders: Array<{
+    address: string;
+    feedbackCount: number;
+    averageScore: string;
+  }>;
+}
+
+// Validation data from the Validation Registry
+export interface ValidationStatus {
+  agentId: string;
+  validated: boolean;
+  method: "zkml" | "tee-attestation" | "stake-secured" | null;
+  lastValidated: string | null;
+  validationScore: string | null;
+  history: Array<{
+    timestamp: string;
+    score: string;
+    method: string;
+  }>;
+}
+
 // Agent with all related data (for detail view)
 export interface AgentWithDetails extends Agent {
   feedback: Feedback[];
   stats: AgentStats | null;
+  reputation: ReputationSummary | null;
+  validation: ValidationStatus | null;
 }
 
 // Extended off-chain metadata (raw IPFS JSON, includes all custom attributes)
@@ -85,6 +116,30 @@ export interface OffChainMetadata {
     skills?: number;
     domains?: number;
   }>;
+  registrations?: Array<{
+    registry: string;
+    chainId: string;
+    agentId: string;
+  }>;
   // All additional key-value attributes (CERT:*, FITNESS:*, MODEL:*, SOCIAL:*, PRICING:*, etc.)
   [key: string]: unknown;
+}
+
+// Per-chain configuration for multi-chain support
+export interface ChainConfig {
+  chainId: string;
+  name: string;
+  enabled: boolean;
+  subgraphUrl: string;
+  contracts: {
+    identity: string;
+    reputation: string;
+    validation: string;
+  };
+}
+
+// Tool handler return type
+export interface ToolResult {
+  text: string;
+  structured: Record<string, unknown>;
 }
